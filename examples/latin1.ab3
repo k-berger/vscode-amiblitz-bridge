@@ -1,0 +1,5 @@
+; Encoding test (Latin-1) - special characters in strings
+NPrint "Grüße aus Köln! Ça va? © 1985 Commodore, ½ × ¼"
+NPrint "Length of the string ü: ", Len("ü")
+NPrint "Byte value of ü: ", Asc("ü")
+End

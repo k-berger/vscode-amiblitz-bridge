@@ -1,0 +1,6 @@
+; Deliberately broken source to test error reporting
+NPrint "before"
+ThisIsNoCommand 1,2
+NPrint "after"
+If 1 = 1
+End

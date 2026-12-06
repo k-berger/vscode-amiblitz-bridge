@@ -1,0 +1,4 @@
+build/
+*.vsix
+node_modules/
+.claude/

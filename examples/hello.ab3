@@ -1,0 +1,6 @@
+; Hello world for the AmiBlitz Bridge
+NPrint "Hello from VS Code!"
+For i.w = 1 To 3
+  NPrint "Line ", i
+Next
+End

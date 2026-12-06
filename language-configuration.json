@@ -1,0 +1,22 @@
+{
+  "comments": { "lineComment": ";" },
+  "brackets": [["{", "}"], ["[", "]"], ["(", ")"]],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }
+  ],
+  "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]],
+  "wordPattern": "(-?\\d*\\.\\d\\w*)|([#!*@]?[A-Za-z_]\\w*\\$?)",
+  "indentationRules": {
+    "increaseIndentPattern": {
+      "pattern": "^\\s*(If\\b(?!.*\\b(Then|End\\s*If)\\b)|Else\\b|ElseIf\\b|While\\b(?!.*\\bWend\\b)|Repeat\\b(?!.*\\b(Until|Forever)\\b)|For\\b(?!.*\\bNext\\b)|Select\\b|Case\\b|Default\\b|Statement\\b|Function\\b(?!\\s+Return)|Macro\\b(?!.*\\bEnd\\s+Macro\\b)|NEWTYPE\\b|CNIF\\b|CSIF\\b|CELSE\\b)[^;]*(;.*)?$",
+      "flags": "i"
+    },
+    "decreaseIndentPattern": {
+      "pattern": "^\\s*(End\\s+(If|Select|Statement|Function|Macro|NEWTYPE)|EndIf|Else|ElseIf|Wend|Until|Forever|Next|Case|Default|CEND|CELSE)\\b",
+      "flags": "i"
+    }
+  }
+}

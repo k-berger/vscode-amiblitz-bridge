@@ -1,0 +1,265 @@
+{
+  "name": "amiblitz-bridge",
+  "displayName": "AmiBlitz Bridge",
+  "description": "Compile and run AmiBlitz3 programs on an emulated Amiga (Amiberry) via a serial bridge.",
+  "version": "0.3.0",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/k-berger/vscode-amiblitz-bridge.git"
+  },
+  "homepage": "https://github.com/k-berger/vscode-amiblitz-bridge#readme",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "amiblitz",
+        "aliases": [
+          "AmiBlitz",
+          "amiblitz"
+        ],
+        "extensions": [
+          ".ab3",
+          ".ab2",
+          ".bb2"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "amiblitz.build",
+        "title": "Build",
+        "category": "AmiBlitz",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "amiblitz.buildAndRun",
+        "title": "Build & Run",
+        "category": "AmiBlitz",
+        "icon": "$(play)"
+      },
+      {
+        "command": "amiblitz.run",
+        "title": "Run Last Build",
+        "category": "AmiBlitz"
+      },
+      {
+        "command": "amiblitz.checkConnection",
+        "title": "Check Amiga Connection",
+        "category": "AmiBlitz"
+      },
+      {
+        "command": "amiblitz.showAmigaPath",
+        "title": "Copy Amiga Path of Current File",
+        "category": "AmiBlitz"
+      },
+      {
+        "command": "amiblitz.cancel",
+        "title": "Cancel Build / Run",
+        "category": "AmiBlitz",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "amiblitz.openAsIff",
+        "title": "Open as IFF Image",
+        "category": "AmiBlitz"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "amiblitz.buildAndRun",
+          "when": "editorLangId == amiblitz",
+          "group": "navigation@1"
+        },
+        {
+          "command": "amiblitz.build",
+          "when": "editorLangId == amiblitz",
+          "group": "navigation@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "amiblitz.openAsIff",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation@9"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "amiblitz.openAsIff",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "amiblitz.buildAndRun",
+        "key": "f6",
+        "when": "editorLangId == amiblitz"
+      },
+      {
+        "command": "amiblitz.build",
+        "key": "shift+f6",
+        "when": "editorLangId == amiblitz"
+      }
+    ],
+    "configuration": {
+      "title": "AmiBlitz Bridge",
+      "properties": {
+        "amiblitz.serial.host": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Host to connect to for Amiberry's TCP serial port. 127.0.0.1 also reaches the default TCP://0.0.0.0:1234 listener."
+        },
+        "amiblitz.serial.port": {
+          "type": "number",
+          "default": 1234,
+          "description": "TCP port of Amiberry's serial port."
+        },
+        "amiblitz.serial.padding": {
+          "type": "number",
+          "default": 204,
+          "description": "Empty lines sent after each command. ARexx reads SER: in 204-byte blocks and only returns a line once its block is full."
+        },
+        "amiblitz.emulatorConfig": {
+          "type": "string",
+          "default": "~/.config/amiberry/amikit.uae",
+          "description": "Amiberry .uae config; its directory mounts are used to map host paths to Amiga paths. Empty to disable."
+        },
+        "amiblitz.pathMappings": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra host-folder \u2192 Amiga-path mappings, e.g. { \"/home/me/src\": \"Work:src\" }. Take precedence over the .uae mounts."
+        },
+        "amiblitz.compiler": {
+          "type": "string",
+          "default": "DH0:AmiBlitz3.14/AmiBlitz3",
+          "description": "Amiga path of the AmiBlitz3 executable. It is started in its own directory."
+        },
+        "amiblitz.compilerArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra AmiBlitz3 CLI options, e.g. [\"-maxerrors\", \"20\", \"-v\", \"2\"]."
+        },
+        "amiblitz.compilerStack": {
+          "type": "number",
+          "default": 65536,
+          "description": "Stack size (bytes) for the compiler."
+        },
+        "amiblitz.release": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass -r (size-optimized release executable)."
+        },
+        "amiblitz.mainFile": {
+          "type": "string",
+          "default": "",
+          "description": "Main source file of the project (relative to the workspace or absolute). Empty: build the active editor's file."
+        },
+        "amiblitz.outputDir": {
+          "type": "string",
+          "default": "${workspaceFolder}/build",
+          "description": "Host folder for executables. Must be inside a folder shared with the Amiga."
+        },
+        "amiblitz.exeSuffix": {
+          "type": "string",
+          "default": "",
+          "description": "Suffix appended to the executable name (e.g. \".exe\")."
+        },
+        "amiblitz.runArgs": {
+          "type": "string",
+          "default": "",
+          "description": "Command-line arguments passed to the program when it is run."
+        },
+        "amiblitz.runStack": {
+          "type": "number",
+          "default": 16384,
+          "description": "Stack size (bytes) for the compiled program."
+        },
+        "amiblitz.buildTimeout": {
+          "type": "number",
+          "default": 180,
+          "description": "Seconds to wait for the compiler before giving up."
+        },
+        "amiblitz.runTimeout": {
+          "type": "number",
+          "default": 0,
+          "description": "Seconds to wait for a started program before giving up (0 = wait until it exits). VS Code stops waiting; the program keeps running on the Amiga."
+        }
+      }
+    },
+    "grammars": [
+      {
+        "language": "amiblitz",
+        "scopeName": "source.amiblitz",
+        "path": "./syntaxes/amiblitz.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[amiblitz]": {
+        "files.encoding": "iso88591"
+      }
+    },
+    "customEditors": [
+      {
+        "viewType": "amiblitz.iffViewer",
+        "displayName": "Amiga IFF Image",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.iff"
+          },
+          {
+            "filenamePattern": "*.ilbm"
+          },
+          {
+            "filenamePattern": "*.lbm"
+          },
+          {
+            "filenamePattern": "*.bsh"
+          },
+          {
+            "filenamePattern": "*.pic"
+          },
+          {
+            "filenamePattern": "*.brush"
+          },
+          {
+            "filenamePattern": "*.anim"
+          },
+          {
+            "filenamePattern": "*.col"
+          },
+          {
+            "filenamePattern": "*.pal"
+          }
+        ]
+      }
+    ]
+  },
+  "files": [
+    "LICENSE",
+    "src/**",
+    "amiga/**",
+    "syntaxes/**",
+    "language-configuration.json",
+    "README.md"
+  ]
+}
