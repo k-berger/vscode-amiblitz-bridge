@@ -7,16 +7,19 @@ const { mappingsFromUae, mappingsFromSetting, toAmiga, toHost, resolveCase, expa
 const { parseCompilerOutput, stripAnsi } = require('./compilerOutput');
 const { computeFoldingRanges } = require('./folding');
 const { registerIffEditor } = require('./iffEditor');
+const { ProgramRun } = require('./runner');
 
 const SOURCE_EXT = /\.(ab3|ab2|bb2|bb)$/i;
 /** Agent protocol version this extension expects (see amiga/AmiBridge.rexx). */
-const AGENT_VERSION = '0.1';
+const AGENT_VERSION = '0.2';
 
 /** @type {vscode.OutputChannel} */ let output;
 /** @type {vscode.DiagnosticCollection} */ let diagnostics;
 /** @type {vscode.StatusBarItem} */ let status;
 /** @type {Bridge | undefined} */ let bridge;
 let busy = false;
+/** @type {ProgramRun | undefined} program currently running on the Amiga */
+let running;
 let versionWarned = false;
 
 function cfg() {
@@ -86,8 +89,9 @@ let statusTip;
 function setStatus(text, tooltip) {
     statusTip = tooltip;
     status.text = text;
-    status.tooltip = busy ? `${tooltip || text}\nClick to cancel` : (tooltip || 'AmiBlitz: Build & Run');
-    status.command = busy ? 'amiblitz.cancel' : 'amiblitz.buildAndRun';
+    const stoppable = busy || running;
+    status.tooltip = stoppable ? `${tooltip || text}\nClick to stop` : (tooltip || 'AmiBlitz: Build & Run');
+    status.command = stoppable ? 'amiblitz.cancel' : 'amiblitz.buildAndRun';
 }
 
 function quote(s) {
@@ -180,7 +184,7 @@ async function build(srcHost) {
     } else {
         setStatus('$(check) AmiBlitz: built', `Built ${exeAmiga} in ${secs}s`);
     }
-    return { ok: !failed, exeAmiga, srcDirAmiga: amigaDir(srcAmiga) };
+    return { ok: !failed, exeAmiga, srcDirAmiga: amigaDir(srcAmiga), outDirHost };
 }
 
 function publishDiagnostics(messages, srcHost, maps) {
@@ -214,43 +218,135 @@ async function checkAgent() {
     if (res.data !== AGENT_VERSION && !versionWarned) {
         versionWarned = true;
         const msg = `AmiBridge.rexx on the Amiga is version ${res.data}, this extension expects ` +
-            `${AGENT_VERSION}. Copy the agent from the extension's "amiga" folder and restart it.`;
+            `${AGENT_VERSION}. Update the script on the Amiga from the extension's "amiga" folder, ` +
+            'then run "AmiBlitz: Restart Amiga Agent".';
         output.appendLine(`WARNING: ${msg}`);
-        vscode.window.showWarningMessage(`AmiBlitz: ${msg}`);
+        vscode.window.showWarningMessage(`AmiBlitz: ${msg}`, 'Restart Agent')
+            .then((a) => a && vscode.commands.executeCommand('amiblitz.restartAgent'));
     }
+    return res.data;
 }
 
-async function runProgram(exeAmiga, workDirAmiga) {
+/**
+ * Start the program in the background. Resolves once it is running; its end is reported later.
+ * @param {{exeAmiga: string, srcDirAmiga: string, outDirHost: string}} r
+ */
+async function startProgram(r) {
     const c = cfg();
+    const maps = getMappings();
+    const args = c.get('runArgs', '');
     output.appendLine('');
-    output.appendLine(`> ${exeAmiga} ${c.get('runArgs', '')}   (in ${workDirAmiga})`);
-    setStatus('$(play) AmiBlitz: running…', `${exeAmiga} is running on the Amiga`);
-    const res = await getBridge().exec(exeAmiga, c.get('runArgs', ''), {
-        dir: workDirAmiga,
+    output.appendLine(`> ${r.exeAmiga} ${args}   (in ${r.srcDirAmiga})`);
+    const run = new ProgramRun({
+        bridge: getBridge(),
+        runDirHost: path.join(r.outDirHost, '.amibridge'),
+        toAmiga: (p) => amigaPathOrThrow(p, maps),
+        exeAmiga: r.exeAmiga,
+        workDirAmiga: r.srcDirAmiga,
+        args,
         stack: c.get('runStack', 16384),
-        timeoutMs: c.get('runTimeout', 0) * 1000 || undefined,
         onOut: (l) => output.appendLine(stripAnsi(l)),
     });
-    output.appendLine(`Program exited with rc=${res.rc}.`);
-    setStatus(res.rc === 0 ? '$(check) AmiBlitz' : '$(warning) AmiBlitz', `Last run exited with rc=${res.rc}`);
-    if (res.rc !== 0) vscode.window.showWarningMessage(`AmiBlitz: program exited with return code ${res.rc}.`);
+    await run.start();
+    const finished = run.finished;
+    running = run;
+    setStatus('$(debug-stop) AmiBlitz: running…', `${r.exeAmiga} is running on the Amiga`);
+    const timeoutSec = c.get('runTimeout', 0);
+    const timer = timeoutSec > 0 ? setTimeout(() => run.detach(`still running after ${timeoutSec}s`), timeoutSec * 1000) : undefined;
+    finished.then((res) => {
+        clearTimeout(timer);
+        if (running === run) running = undefined;
+        if (res.detached) {
+            output.appendLine(`Stopped following the program (${res.detached}); it may still run on the Amiga.`);
+            setStatus('$(warning) AmiBlitz', 'Program may still be running on the Amiga');
+            return;
+        }
+        output.appendLine(`Program exited with rc=${res.rc}.`);
+        setStatus(res.rc === 0 ? '$(check) AmiBlitz' : '$(warning) AmiBlitz', `Last run exited with rc=${res.rc}`);
+        if (res.rc !== 0) vscode.window.showWarningMessage(`AmiBlitz: program exited with return code ${res.rc}.`);
+    });
+}
+
+/** Ask the running program to stop. @returns {Promise<boolean>} true if nothing is running anymore */
+async function stopProgram() {
+    const run = running;
+    if (!run) return true;
+    output.appendLine('Sending Ctrl+C to the program…');
+    let ended = false;
+    try {
+        ended = await run.stop();
+    } catch (e) {
+        output.appendLine(`Could not stop the program: ${e.message}`);
+    }
+    if (ended) return true;
+    const choice = await vscode.window.showWarningMessage(
+        'AmiBlitz: the program did not react to Ctrl+C. Close it on the Amiga, or stop following it in VS Code.',
+        'Stop Following');
+    if (choice === 'Stop Following') {
+        run.detach('stopped following');
+        return true;
+    }
+    return false;
+}
+
+/** Before building or running: deal with a program that is still running. */
+async function ensureNotRunning() {
+    if (!running) return true;
+    const choice = await vscode.window.showWarningMessage(
+        'AmiBlitz: a program is still running on the Amiga.', 'Stop It and Continue');
+    return choice === 'Stop It and Continue' && stopProgram();
 }
 
 let lastRun;
 
 async function cmdBuild(andRun) {
+    if (!(await ensureNotRunning())) return;
     await withBusy(async () => {
         const src = resolveSourceFile();
         const r = await build(src);
         if (!r.ok) return;
         lastRun = r;
-        if (andRun) await runProgram(r.exeAmiga, r.srcDirAmiga);
+        if (andRun) await startProgram(r);
     });
 }
 
 async function cmdRunLast() {
     if (!lastRun) return cmdBuild(true);
-    await withBusy(() => runProgram(lastRun.exeAmiga, lastRun.srcDirAmiga));
+    if (!(await ensureNotRunning())) return;
+    await withBusy(async () => {
+        await checkAgent();
+        await startProgram(lastRun);
+    });
+}
+
+async function cmdRestartAgent() {
+    await withBusy(async () => {
+        output.appendLine('Restarting the Amiga agent…');
+        try {
+            await getBridge().request('RESTART', [], { timeoutMs: 8000 });
+        } catch (e) {
+            if (/unknown verb/i.test(e.message)) {
+                throw new Error('The agent on the Amiga is too old to restart itself. Stop it (reboot the Amiga, ' +
+                    'or run "AmiBlitz: Check Amiga Connection" after starting the new AmiBridge.rexx manually).');
+            }
+            throw e;
+        }
+        getBridge().dispose();
+        // the new agent needs a moment to load and open the serial port
+        let version;
+        for (let i = 0; i < 10 && !version; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            try {
+                version = (await getBridge().ping(3000)).data;
+            } catch { /* not up yet */ }
+        }
+        if (!version) throw new Error('The agent did not come back after the restart.');
+        versionWarned = false;
+        const msg = `Amiga agent restarted (AmiBridge ${version}).`;
+        output.appendLine(msg);
+        setStatus('$(plug) AmiBlitz', msg);
+        vscode.window.showInformationMessage(`AmiBlitz: ${msg}`);
+    });
 }
 
 async function cmdCheckConnection() {
@@ -263,14 +359,17 @@ async function cmdCheckConnection() {
     });
 }
 
-function cmdCancel() {
+async function cmdCancel() {
+    if (running && !busy) {
+        await stopProgram();
+        return;
+    }
     if (!busy) {
         vscode.window.showInformationMessage('AmiBlitz: nothing is running.');
         return;
     }
-    // Frees VS Code immediately. The Amiga side cannot be interrupted over serial: a running
-    // program keeps the agent busy until it exits.
-    if (bridge) bridge.dispose('Cancelled. A program still running on the Amiga must be closed there.');
+    // A build in progress: stop waiting for it (the compiler itself finishes on the Amiga).
+    if (bridge) bridge.dispose('Cancelled.');
     busy = false;
 }
 
@@ -304,6 +403,7 @@ function activate(context) {
         vscode.commands.registerCommand('amiblitz.checkConnection', cmdCheckConnection),
         vscode.commands.registerCommand('amiblitz.showAmigaPath', cmdShowAmigaPath),
         vscode.commands.registerCommand('amiblitz.cancel', cmdCancel),
+        vscode.commands.registerCommand('amiblitz.restartAgent', cmdRestartAgent),
         vscode.languages.registerFoldingRangeProvider('amiblitz', {
             provideFoldingRanges(document) {
                 const lines = [];
@@ -313,7 +413,7 @@ function activate(context) {
                         : r.kind === 'region' ? vscode.FoldingRangeKind.Region : undefined));
             },
         }),
-        { dispose: () => bridge && bridge.dispose() },
+        { dispose: () => { if (running) running.detach('extension closed'); if (bridge) bridge.dispose(); } },
     );
 }
 

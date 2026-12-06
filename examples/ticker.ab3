@@ -1,0 +1,13 @@
+; Long-running test program: live output and Stop (Ctrl+C) in VS Code.
+; AmiBlitz programs do not stop on Ctrl+C by themselves: check the break signal
+; (SIGBREAKF_CTRL_C = 4096) in long loops, as done here.
+For i.l = 1 To 60
+  NPrint "tick ", i
+  Delay_ 25 ; half a second (50 ticks = 1 s)
+  If SetSignal_(0, 4096) & 4096
+    NPrint "Ctrl+C received, stopping."
+    End
+  EndIf
+Next
+NPrint "done"
+End

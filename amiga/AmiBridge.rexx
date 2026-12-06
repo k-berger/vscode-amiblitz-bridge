@@ -11,14 +11,20 @@
  *   EXEC <command> <args> <dir> <stack>
  *                                     -> OUT <line> ... , then END <rc>
  *        runs: <command> >T:file <args>   in directory <dir> (optional)
+ *   SPAWN <script>                    -> END <rc of Run>
+ *        starts "Execute <script>" in the background and answers at once
+ *   RESTART                           -> BYE, then this script is started again
+ *                                        (loads a new version of the agent)
  *   QUIT                              -> BYE, agent exits
+ * Only one agent can run: it registers the ARexx port AMIBRIDGE.
  * Lines without the "AB!" prefix are ignored (line noise, echoes).
  */
 OPTIONS RESULTS
 SIGNAL ON BREAK_C
 SIGNAL ON HALT
 
-VERSION = '0.1'
+VERSION = '0.2'
+PORT = 'AMIBRIDGE'
 PFX = 'AB!'
 TAB = '09'x
 TMP = 'T:AmiBridge.out'
@@ -27,10 +33,19 @@ PARSE ARG dev
 dev = Strip(dev)
 IF dev = '' THEN dev = 'SER:'
 
+IF Show('P', PORT) THEN DO
+   SAY 'AmiBridge is already running (ARexx port' PORT 'exists).'
+   EXIT 5
+END
+IF ~Show('L', 'rexxsupport.library') THEN CALL AddLib('rexxsupport.library', 0, -30, 0)
+CALL OpenPort(PORT)
+
 IF ~Open('ser', dev, 'R') THEN DO
-   SAY 'AmiBridge: cannot open' dev
+   SAY 'AmiBridge: cannot open' dev '- is another program using the serial port?'
+   CALL ClosePort(PORT)
    EXIT 10
 END
+PARSE SOURCE . . . myself .
 
 SAY 'AmiBridge' VERSION 'listening on' dev
 CALL Send 0, 'HELLO', VERSION
@@ -47,15 +62,29 @@ DO FOREVER
    SELECT
       WHEN verb = 'PING' THEN CALL Send id, 'PONG', VERSION
       WHEN verb = 'EXEC' THEN CALL DoExec id, a1, a2, a3, a4
+      WHEN verb = 'SPAWN' THEN DO
+         ADDRESS COMMAND 'Run >NIL: Execute "' || a1 || '"'
+         CALL Send id, 'END', RC
+      END
       WHEN verb = 'QUIT' THEN DO
          CALL Send id, 'BYE', ''
          LEAVE
+      END
+      WHEN verb = 'RESTART' THEN DO
+         CALL Send id, 'BYE', ''
+         /* free the serial port and our ARexx port first, so the new copy can take them */
+         CALL Close('ser')
+         CALL ClosePort(PORT)
+         /* no quotes: rx would run a quoted argument as ARexx code instead of loading the file */
+         ADDRESS COMMAND 'Run >NIL: rx ' || myself || ' ' || dev
+         EXIT 0
       END
       OTHERWISE CALL Send id, 'ERR', 'unknown verb' verb
    END
 END
 
 CALL Close('ser')
+CALL ClosePort(PORT)
 EXIT 0
 
 /* ---------------------------------------------------------------- */
@@ -99,5 +128,6 @@ DoExec: PROCEDURE EXPOSE PFX TAB TMP
 BREAK_C:
 HALT:
    CALL Close('ser')
+   CALL ClosePort(PORT)
    SAY 'AmiBridge stopped.'
    EXIT 0

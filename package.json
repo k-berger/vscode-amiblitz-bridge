@@ -2,7 +2,7 @@
   "name": "amiblitz-bridge",
   "displayName": "AmiBlitz Bridge",
   "description": "Compile and run AmiBlitz3 programs on an emulated Amiga (Amiberry) via a serial bridge.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "local",
   "license": "MIT",
   "repository": {
@@ -65,13 +65,18 @@
       },
       {
         "command": "amiblitz.cancel",
-        "title": "Cancel Build / Run",
+        "title": "Stop Program / Cancel Build",
         "category": "AmiBlitz",
         "icon": "$(debug-stop)"
       },
       {
         "command": "amiblitz.openAsIff",
         "title": "Open as IFF Image",
+        "category": "AmiBlitz"
+      },
+      {
+        "command": "amiblitz.restartAgent",
+        "title": "Restart Amiga Agent",
         "category": "AmiBlitz"
       }
     ],
@@ -201,7 +206,7 @@
         "amiblitz.runTimeout": {
           "type": "number",
           "default": 0,
-          "description": "Seconds to wait for a started program before giving up (0 = wait until it exits). VS Code stops waiting; the program keeps running on the Amiga."
+          "description": "Seconds after which VS Code stops following a started program (0 = until it exits). The program itself keeps running on the Amiga."
         }
       }
     },
